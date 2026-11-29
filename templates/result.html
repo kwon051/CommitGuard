@@ -123,6 +123,32 @@
     </section>
     {% endif %}
 
+    {% if source == 'database' and upgrades %}
+    <section class="summary">
+        <h2>패키지 업그레이드 정리</h2>
+        <p>같은 패키지의 취약점을 묶어, 한 번 올리면 몇 개가 해결되는지 정리한 결과입니다.</p>
+        {% for up in upgrades %}
+        <div class="finding risk-{{ up.max_severity | default('unknown', true) | lower }}">
+            <div class="detail"><strong>{{ up.summary }}</strong></div>
+            <div class="detail">
+                파일: {{ up.file }} · 현재 {{ up.current_version }}
+                {% if up.recommended_version %}→ 추천 {{ up.recommended_version }}{% endif %}
+                · 최고 위험도 {{ up.max_severity }}
+            </div>
+            {% if up.major_upgrade %}
+            <div class="detail">⚠ 앞자리 버전이 바뀌는 업그레이드라 코드 수정이 필요할 수 있습니다.</div>
+            {% endif %}
+            {% if up.prerelease %}
+            <div class="detail">⚠ 추천 버전이 출시 전(rc·beta) 버전입니다. 정식 버전이 나오면 그 버전을 권장합니다.</div>
+            {% endif %}
+            {% if up.unfixed_count %}
+            <div class="detail">올려도 남는 취약점 {{ up.unfixed_count }}개: {{ up.unfixed_cves | join(', ') }}</div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+
     {% set items = findings | default([], true) %}
 
 {% if missing_files | default([]) %}

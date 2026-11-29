@@ -79,7 +79,10 @@ def process_job(job):
         # 도구 하나라도 실패하면 여기서 오류가 나서 DB에 저장하지 않는다.
         # (일부 결과만 저장하면 안 고친 항목이 fixed로 바뀐다)
         secret_findings = gitleaks.scan(repo_path)
+
+        trivy_raw = trivy.run_trivy(repo_path)
         findings = secret_findings + trivy.scan(repo_path)
+        upgrades = trivy.summarize_upgrades(trivy_raw)
         # 가짜 패키지 탐지는 조회 실패를 '확인 불가' 결과로 돌려주고 예외를 내지 않는다
         findings += fake_package.scan(repo_path)
         # 유사 이름 탐지는 인터넷 조회 없이 유명 패키지 목록과 비교만 한다.
@@ -91,7 +94,7 @@ def process_job(job):
     conn = aggregator.get_connection()
     try:
         saved_result = aggregator.save_to_db(conn, repo_url, merged)
-        return {**saved_result, "public_readiness": public_readiness}
+        return {**saved_result, "public_readiness": public_readiness, "upgrades": upgrades}
     finally:
         conn.close()
 

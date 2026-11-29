@@ -168,6 +168,28 @@ def load_public_readiness(repo_url, job_id):
         return None
     return verdict
 
+def load_upgrades(repo_url, job_id):
+    """완료된 검사 작업에서 패키지 업그레이드 정리 결과를 가져온다."""
+    try:
+        if str(uuid.UUID(job_id)) != job_id:   # job_id가 정상 UUID인지
+            return None
+        payload = queue.get(STATUS_PREFIX + job_id)
+        if payload is None:                     # 아직 검사 안 끝났거나 기록 만료(24h)
+            return None
+        job = json.loads(payload)
+    except (ValueError, valkey.exceptions.ValkeyError):
+        return None
+    if (
+        not isinstance(job, dict)
+        or job.get("repo_url") != repo_url      # 링크 위조로 다른 저장소 결과 보는 것 방지
+        or job.get("status") != "done"
+    ):
+        return None
+    upgrades = job.get("upgrades")
+    if not isinstance(upgrades, list):          # 경계: 옛 작업엔 upgrades 키가 없음 → None
+        return None
+    return upgrades
+
 
 @app.route("/results")
 def results():
@@ -183,10 +205,11 @@ def results():
             return "검사 결과 DB에 연결할 수 없습니다. 잠시 후 다시 확인해 주세요.", 503
         job_id = request.args.get("job_id", "").strip()
         public_readiness = load_public_readiness(repo_url, job_id) if job_id else None
+        upgrades = load_upgrades(repo_url, job_id) if job_id else None
         return render_template(
             "result.html", findings=findings, missing_files=[],
             repo_url=repo_url, source="database",
-            job_id=job_id, public_readiness=public_readiness,
+            job_id=job_id, public_readiness=public_readiness, upgrades=upgrades, 
         )
 
     sample_files = [
