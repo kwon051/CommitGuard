@@ -27,6 +27,7 @@ queue = valkey.Valkey(
 # 임시 작업 대기열 이름 (팀원과 협의 후 확정)
 QUEUE_NAME = "commitguard:scan:pending"
 STATUS_PREFIX = "commitguard:scan:status:"
+UPGRADES_PREFIX = "commitguard:scan:upgrades:"
 
 
 @app.route("/")
@@ -175,6 +176,19 @@ def public_readiness_from_job(job):
         return None
     return verdict
 
+def load_upgrades(repo_url):
+    """저장소의 최신 업그레이드 정리를 가져온다 (findings와 같은 repo_url 기준, job_id 무관)."""
+    try:
+        payload = queue.get(UPGRADES_PREFIX + repo_url)
+        if payload is None:
+            return None
+        upgrades = json.loads(payload)
+    except (valkey.exceptions.ValkeyError, ValueError):
+        return None
+    if not isinstance(upgrades, list):
+        return None
+    return upgrades
+
 
 def load_public_readiness(repo_url, job_id):
     """해당 저장소의 완료된 검사 작업에서 판정 결과를 가져온다."""
@@ -194,6 +208,7 @@ def results():
             app.logger.exception("MySQL 검사 결과 조회 실패")
             return "검사 결과 DB에 연결할 수 없습니다. 잠시 후 다시 확인해 주세요.", 503
         job_id = request.args.get("job_id", "").strip()
+        upgrades = load_upgrades(repo_url)
         job = load_scan_job(repo_url, job_id) if job_id else None
         public_readiness = public_readiness_from_job(job)
         scan_status = job["status"] if job else "unknown"
@@ -201,7 +216,7 @@ def results():
             "result.html", findings=findings, missing_files=[],
             repo_url=repo_url, source="database",
             job_id=job_id, public_readiness=public_readiness,
-            scan_status=scan_status,
+            scan_status=scan_status, upgrades=upgrades,
         )
 
     sample_files = [
@@ -312,6 +327,7 @@ def update_finding(finding_id):
     repo_url = request.form.get("repo_url", "").strip()
     assignee = request.form.get("assignee", "").strip()
     status = request.form.get("status", "").strip()
+    job_id = request.form.get("job_id", "").strip()   # 저장 후에도 공개판정 유지되게 보존
 
     if not REPO_PATTERN.fullmatch(repo_url):
         return "올바르지 않은 저장소 주소입니다.", 400

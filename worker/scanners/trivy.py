@@ -253,6 +253,12 @@ def scan(repo_path: str | Path) -> list[dict[str, Any]]:
     """worker가 호출하는 진입점: 저장소 경로 -> 공통 형식 목록."""
     return to_findings(run_trivy(repo_path))
 
+def scan_with_upgrades(repo_path: str | Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """worker용 진입점: 저장소를 '한 번만' 검사해 (공통 형식 finding, 업그레이드 정리)를 함께 돌려준다.
+    Trivy fs 검사가 느리고 DB도 쓰므로 run_trivy를 한 번만 호출한다."""
+    raw = run_trivy(repo_path)
+    return to_findings(raw), summarize_upgrades(raw)
+
 
 def _main() -> None:
     p = argparse.ArgumentParser(description="Trivy 검사 결과를 공통 형식으로 변환")

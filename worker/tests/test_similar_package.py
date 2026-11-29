@@ -506,7 +506,7 @@ def test_worker_runs_typosquat_scan(monkeypatch):
 
     monkeypatch.setattr(main, "clone_repo", fake_clone)
     monkeypatch.setattr(main.gitleaks, "scan", lambda path: [])
-    monkeypatch.setattr(main.trivy, "scan", lambda path: [])
+    monkeypatch.setattr(main.trivy, "scan_with_upgrades", lambda path: ([], []))
     monkeypatch.setattr(main.fake_package, "scan", lambda path: [])
     monkeypatch.setattr(main.aggregator, "get_connection", lambda: conn)
     monkeypatch.setattr(main.aggregator, "save_to_db", save)
@@ -524,7 +524,7 @@ def test_worker_does_not_save_when_typosquat_fails(monkeypatch):
     conn, save = _fake_db(saved)
     monkeypatch.setattr(main, "clone_repo", lambda url, target: None)
     monkeypatch.setattr(main.gitleaks, "scan", lambda path: [])
-    monkeypatch.setattr(main.trivy, "scan", lambda path: [])
+    monkeypatch.setattr(main.trivy, "scan_with_upgrades", lambda path: ([], []))
     monkeypatch.setattr(main.fake_package, "scan", lambda path: [])
 
     def broken(path):
