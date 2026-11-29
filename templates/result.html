@@ -224,9 +224,28 @@
     </p>
 </section>
 
+{% set compose_findings = items | selectattr('tool', 'equalto', 'compose-check') | list %}
+    {% set display_items = items | rejectattr('tool', 'equalto', 'compose-check') | list %}
+    {% if compose_findings %}
+    <section class="summary">
+        <h2>Docker Compose 위험 설정</h2>
+        <p>docker-compose 파일에서 발견된 위험 설정을 한데 모은 결과입니다.</p>
+        {% for f in compose_findings %}
+        <div class="finding risk-{{ f.severity | default('unknown', true) | lower }}">
+            <div class="detail">
+                <strong>{{ f.title }}</strong>
+                <span class="badge">{{ f.severity }}</span>
+            </div>
+            <div class="detail">파일: {{ f.file }} &middot; 규칙: {{ f.rule_id }}</div>
+            <div class="detail">{{ f.fix }}</div>
+        </div>
+        {% endfor %}
+    </section>
+    {% endif %}
+
 
     {% if items %}
-        {% for finding in items %}
+        {% for finding in display_items %}
         <article class="finding risk-{{ finding.severity | default('unknown', true) | lower }}">
 
             <h2>{{ finding.title }}</h2>
