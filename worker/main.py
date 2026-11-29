@@ -23,6 +23,7 @@ CLONE_TIMEOUT = 300
 # 검사 상태를 적어 두는 곳: commitguard:scan:status:<작업 번호>
 # 값은 JSON이고 status는 running(검사 중) / done(완료) / failed(실패) 중 하나다.
 STATUS_PREFIX = "commitguard:scan:status:"
+UPGRADES_PREFIX = "commitguard:scan:upgrades:"   # 업그레이드 정리는 repo_url 기준으로 저장
 STATUS_TTL = 60 * 60 * 24  # 하루 뒤 자동 삭제
 
 
@@ -49,6 +50,18 @@ def set_status(queue, job, status, **extra):
                   json.dumps(value, ensure_ascii=False), ex=STATUS_TTL)
     except valkey.exceptions.ValkeyError as e:
         log(f"상태 기록 실패 {job_id}: {e}")
+
+def set_upgrades(queue, repo_url, upgrades):
+    """저장소별 '최신' 업그레이드 정리를 Valkey에 덮어쓴다.
+    findings(DB)가 repo_url 기준 최신이라, 요약도 같은 기준으로 맞춰 옛 결과와 안 섞이게 한다.
+    job_id가 아니라 repo_url로 저장하는 게 핵심."""
+    if not repo_url:
+        return
+    try:
+        queue.set(UPGRADES_PREFIX + repo_url,
+                  json.dumps(upgrades, ensure_ascii=False), ex=STATUS_TTL)
+    except valkey.exceptions.ValkeyError as e:
+        log(f"업그레이드 정리 기록 실패 {repo_url}: {e}")
 
 
 def clone_repo(repo_url, target):
@@ -84,7 +97,8 @@ def process_job(job):
         findings = secret_findings + trivy_findings
         # 가짜 패키지 탐지는 조회 실패를 '확인 불가' 결과로 돌려주고 예외를 내지 않는다
         findings += fake_package.scan(repo_path)
-        # 유사 이름 탐지는 ... (기존 주석 그대로)
+       # 유사 이름 탐지는 인터넷 조회 없이 유명 패키지 목록과 비교만 한다.
+       # 목록 파일이 깨졌으면 오류를 내서 저장하지 않는다 (빈 결과로 저장하면 지난 결과가 fixed로 바뀜)
         findings += similar_package.scan(repo_path)
 
     public_readiness = gitleaks.assess_public_readiness(secret_findings)
@@ -123,6 +137,8 @@ def main():
             log(f"검사 시작 {job_id}: {job.get('repo_url')}")
             set_status(queue, job, "running")
             result = process_job(job)
+            # 업그레이드 정리는 repo_url로 따로 저장 (status에는 안 넣음)
+            set_upgrades(queue, str(job.get("repo_url", "")).strip(), result.pop("upgrades", []))
             set_status(queue, job, "done", **result)
             log(f"검사 완료 {job_id}: 저장 {result['saved']}건, fixed {result['fixed']}건")
         except Exception as e:  # 한 건이 실패해도 worker는 계속 돈다

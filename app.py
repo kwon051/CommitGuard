@@ -27,6 +27,7 @@ queue = valkey.Valkey(
 # 임시 작업 대기열 이름 (팀원과 협의 후 확정)
 QUEUE_NAME = "commitguard:scan:pending"
 STATUS_PREFIX = "commitguard:scan:status:"
+UPGRADES_PREFIX = "commitguard:scan:upgrades:"
 
 
 @app.route("/")
@@ -168,25 +169,16 @@ def load_public_readiness(repo_url, job_id):
         return None
     return verdict
 
-def load_upgrades(repo_url, job_id):
-    """완료된 검사 작업에서 패키지 업그레이드 정리 결과를 가져온다."""
+def load_upgrades(repo_url):
+    """저장소의 최신 업그레이드 정리를 가져온다 (findings와 같은 repo_url 기준, job_id 무관)."""
     try:
-        if str(uuid.UUID(job_id)) != job_id:   # job_id가 정상 UUID인지
+        payload = queue.get(UPGRADES_PREFIX + repo_url)
+        if payload is None:
             return None
-        payload = queue.get(STATUS_PREFIX + job_id)
-        if payload is None:                     # 아직 검사 안 끝났거나 기록 만료(24h)
-            return None
-        job = json.loads(payload)
-    except (ValueError, valkey.exceptions.ValkeyError):
+        upgrades = json.loads(payload)
+    except (valkey.exceptions.ValkeyError, ValueError):
         return None
-    if (
-        not isinstance(job, dict)
-        or job.get("repo_url") != repo_url      # 링크 위조로 다른 저장소 결과 보는 것 방지
-        or job.get("status") != "done"
-    ):
-        return None
-    upgrades = job.get("upgrades")
-    if not isinstance(upgrades, list):          # 경계: 옛 작업엔 upgrades 키가 없음 → None
+    if not isinstance(upgrades, list):
         return None
     return upgrades
 
@@ -204,12 +196,12 @@ def results():
             app.logger.exception("MySQL 검사 결과 조회 실패")
             return "검사 결과 DB에 연결할 수 없습니다. 잠시 후 다시 확인해 주세요.", 503
         job_id = request.args.get("job_id", "").strip()
+        upgrades = load_upgrades(repo_url)        # repo_url 기준 최신 (job_id 없어도 뜸)
         public_readiness = load_public_readiness(repo_url, job_id) if job_id else None
-        upgrades = load_upgrades(repo_url, job_id) if job_id else None
         return render_template(
             "result.html", findings=findings, missing_files=[],
             repo_url=repo_url, source="database",
-            job_id=job_id, public_readiness=public_readiness, upgrades=upgrades, 
+            job_id=job_id, public_readiness=public_readiness, upgrades=upgrades,
         )
 
     sample_files = [
@@ -320,6 +312,7 @@ def update_finding(finding_id):
     repo_url = request.form.get("repo_url", "").strip()
     assignee = request.form.get("assignee", "").strip()
     status = request.form.get("status", "").strip()
+    job_id = request.form.get("job_id", "").strip()   # 저장 후에도 공개판정 유지되게 보존
 
     if not REPO_PATTERN.fullmatch(repo_url):
         return "올바르지 않은 저장소 주소입니다.", 400
@@ -364,4 +357,6 @@ def update_finding(finding_id):
         if conn:
             conn.close()
 
-    return redirect(url_for("results", repo_url=repo_url), code=303)
+    dest = url_for("results", repo_url=repo_url, job_id=job_id) if job_id \
+    else url_for("results", repo_url=repo_url)
+    return redirect(dest, code=303)
