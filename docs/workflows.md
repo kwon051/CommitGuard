@@ -10,6 +10,8 @@ PR은 워크플로가 모두 초록색(✅)이어야 머지한다.
 | secret-scan | 우리 저장소 Git 이력 전체에 비밀키·개인정보가 있는지 검사 (Gitleaks) | `.github/workflows/secret-scan.yml`, `.gitleaks.toml` |
 | image-scan | web·worker 이미지의 알려진 취약점(CVE) 검사 (Trivy) | `.github/workflows/image-scan.yml` |
 | compose-test | 컨테이너 4개를 띄워 검사 1건이 web → queue → worker → db까지 도는지 확인 | `.github/workflows/compose-test.yml`, `scripts/compose_test.sh` |
+| pr-comment | PR에서 CommitGuard 검사(Gitleaks·Trivy·가짜·유사 패키지)를 돌려 결과 요약을 PR 댓글로 단다 (실패시키지 않음) | `.github/workflows/pr-comment.yml`, `worker/pr_comment.py` |
+| deploy | 임시 Kubernetes(kind)에 배포해 pod 6개 Ready·검사 1건 확인 → develop·main push면 이미지를 ghcr.io에 올림 | `.github/workflows/deploy.yml`, `scripts/k8s_test.sh` |
 
 ## 실패했을 때 확인하는 법
 
@@ -86,6 +88,41 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.
 docker compose up -d --build --wait
 bash scripts/compose_test.sh
 docker compose down          # -v를 붙이면 db 데이터까지 지워진다
+```
+
+## pr-comment (PR 자동 댓글)
+
+- **언제**: develop·main으로 가는 PR이 열리거나(opened) 새 커밋이 올라오거나(synchronize) 다시 열릴 때(reopened).
+- **하는 일**: `./worker`로 worker 이미지를 만들고, 그 안에서 웹 서비스와 같은 검사기 4개(`scanners.gitleaks`, `scanners.trivy`, `scanners.fake_package`, `scanners.similar_package`)를 명령줄로 돌려 공통 형식 JSON을 만든다. 그 결과를 `worker/pr_comment.py`가 합쳐 PR에 댓글로 단다.
+- **댓글은 하나만**: 같은 PR에 다시 돌면 새 댓글을 달지 않고 `<!-- commitguard-report -->` 표시가 있는 이전 댓글을 고친다.
+- **실패시키지 않음**: 문제가 발견돼도 빨간 X가 되지 않는다. PR을 막는 일은 secret-scan(비밀키)·image-scan(취약점)이 맡는다. 검사기 실행 자체가 실패하면(설정 오류 등) 빨간 X가 된다.
+- **Gitleaks 규칙**: secret-scan과 같은 `.gitleaks.toml`을 써서 테스트용 가짜 키 폴더는 뺀다.
+- **권한**: Actions가 주는 `GITHUB_TOKEN`에 `pull-requests: write`만 준다. 따로 등록할 비밀값은 없다. fork에서 온 PR은 토큰이 읽기 전용이라 이 워크플로를 건너뛴다.
+- **결과 보는 곳**: PR 대화 탭의 CommitGuard 댓글. 같은 내용이 Actions 실행의 **Summary** 화면에도 나온다.
+- **내 컴퓨터에서 댓글 내용만 보기**:
+
+```bash
+python worker/pr_comment.py samples/gitleaks-findings.json samples/trivy-findings.json --dry-run
+## deploy
+
+- **하는 일**: 두 단계로 나뉜다.
+  1. **k8s-deploy** (PR·push 모두): web·worker 이미지를 만들고, Actions 러너 안에 임시 Kubernetes(kind)를 띄워 `docs/k8s.md`와 같은 순서로 `k8s/`를 적용한다. pod 6개(web 2·worker 2·queue 1·db 1)가 모두 Ready인지 보고, `scripts/k8s_test.sh`로 검사 1건이 web → queue → worker → db까지 도는지 확인한다.
+  2. **publish** (develop·main에 push됐을 때만): 1을 통과한 이미지를 `ghcr.io/<저장소 주인>/commitguard-web`, `commitguard-worker`로 올린다. 태그는 커밋 번호 7자리와 브랜치 이름이고, main이면 `latest`도 붙는다. PR에서는 올리지 않는다.
+- **비밀번호**: 러너에는 `.env`가 없어서 가짜 값이 든 `.env.example`로 Secret을 만든다. `FLASK_SECRET_KEY`는 실행마다 무작위로 만든다. ghcr.io 로그인은 Actions가 주는 `GITHUB_TOKEN`을 써서 따로 등록할 비밀값이 없다.
+- **결과 보는 곳**: Actions → deploy 실행 → **Summary** 화면에 pod 목록 표(이름·Ready·상태·재시작)와 올린 이미지 태그가 나온다. 발표 캡처는 이 화면을 쓰면 된다.
+- **시간**: 처음 검사는 worker의 Trivy가 취약점 DB를 받느라 3분쯤 걸려서 전체 8~10분 걸린다.
+- **실패하면**:
+
+| 실패한 단계 | 뜻 | 볼 곳 |
+|---|---|---|
+| pod 6개 Ready 기다리기 | 이미지 오류, Secret 누락, db 준비 실패 등으로 pod가 안 뜸 | "실패 시 로그"의 events와 app별 로그 |
+| 검사 1건 끝까지 돌려 보기 | compose-test와 같은 메시지. web 접속 실패 / worker 실패 / 시간 초과 / db 결과 없음 | 그 단계 메시지와 worker 로그 |
+| publish | ghcr.io 로그인·업로드 실패. 저장소 Settings → Actions → Workflow permissions 확인 | 그 단계 로그 |
+
+- **내 컴퓨터에서** (minikube로 `docs/k8s.md`대로 띄운 뒤):
+
+```bash
+bash scripts/k8s_test.sh
 ```
 
 ## 참고
