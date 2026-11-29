@@ -418,7 +418,7 @@ def test_worker_runs_fake_package_scan(monkeypatch):
     saved = {}
     monkeypatch.setattr(main, "clone_repo", lambda url, target: None)
     monkeypatch.setattr(main.gitleaks, "scan", lambda path: [])
-    monkeypatch.setattr(main.trivy, "scan", lambda path: [])
+    monkeypatch.setattr(main.trivy, "scan_with_upgrades", lambda path: ([], []))
     monkeypatch.setattr(main.fake_package, "scan", lambda path: fp.FakePackageScanner(
         fake_fetch({})).scan_text("requirements.txt", "ghost\n"))
     monkeypatch.setattr(main.aggregator, "get_connection", lambda: type("C", (), {"close": lambda self: None})())

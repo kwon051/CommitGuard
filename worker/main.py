@@ -79,14 +79,12 @@ def process_job(job):
         # 도구 하나라도 실패하면 여기서 오류가 나서 DB에 저장하지 않는다.
         # (일부 결과만 저장하면 안 고친 항목이 fixed로 바뀐다)
         secret_findings = gitleaks.scan(repo_path)
-
-        trivy_raw = trivy.run_trivy(repo_path)
-        findings = secret_findings + trivy.scan(repo_path)
-        upgrades = trivy.summarize_upgrades(trivy_raw)
+        # Trivy는 한 번만 실행해서 finding과 업그레이드 정리를 함께 받는다
+        trivy_findings, upgrades = trivy.scan_with_upgrades(repo_path)
+        findings = secret_findings + trivy_findings
         # 가짜 패키지 탐지는 조회 실패를 '확인 불가' 결과로 돌려주고 예외를 내지 않는다
         findings += fake_package.scan(repo_path)
-        # 유사 이름 탐지는 인터넷 조회 없이 유명 패키지 목록과 비교만 한다.
-        # 목록 파일이 깨졌으면 오류를 내서 저장하지 않는다 (빈 결과로 저장하면 지난 결과가 fixed로 바뀜)
+        # 유사 이름 탐지는 ... (기존 주석 그대로)
         findings += similar_package.scan(repo_path)
 
     public_readiness = gitleaks.assess_public_readiness(secret_findings)
