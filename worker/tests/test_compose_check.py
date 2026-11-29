@@ -382,3 +382,29 @@ services:
     rules = sorted(x["rule_id"] for x in f)
     assert rules == ["compose-dangerous-cap", "compose-docker-socket", "compose-exposed-db-port",
                      "compose-host-network", "compose-plaintext-secret", "compose-privileged"]
+
+
+# ───────────────────── J. 리뷰 피드백 (오탐/$$) ─────────────────────
+
+@pytest.mark.parametrize("key,value", [
+    ("MYSQL_RANDOM_ROOT_PASSWORD", "yes"),
+    ("MYSQL_ALLOW_EMPTY_PASSWORD", "yes"),
+    ("POSTGRES_PASSWORD_FILE", "/run/secrets/pw"),
+    ("DB_PASSWORD_FILE", "/run/secrets/db"),
+])
+def test_config_flags_and_secret_files_are_not_plaintext(key, value):
+    assert scan(f"services:\n  db:\n    environment:\n      {key}: \"{value}\"\n") == []
+
+
+def test_literal_dollar_password_is_detected():
+    f = scan('services:\n  db:\n    environment:\n      DB_PASSWORD: "pa$$word"\n')
+    assert len(f) == 1 and f[0]["rule_id"] == "compose-plaintext-secret"
+
+
+def test_real_variable_reference_still_safe():
+    assert scan('services:\n  db:\n    environment:\n      DB_PASSWORD: "${DB_PW}"\n') == []
+
+
+def test_plain_password_still_detected_after_fixes():
+    f = scan("services:\n  db:\n    environment:\n      MYSQL_ROOT_PASSWORD: root1234\n")
+    assert len(f) == 1 and f[0]["rule_id"] == "compose-plaintext-secret"

@@ -94,7 +94,8 @@ def _finding(rule: str, severity: str, file: str, ident: str,
 
 def _is_var_ref(value: str) -> bool:
     """값이 ${VAR}, $VAR 같은 변수 참조를 쓰면 평문이 아니다 → 안전으로 본다."""
-    return bool(re.search(r"\$\{?\w+", value))
+    # compose에서 $$는 리터럴 '$' 한 글자다. 먼저 지워야 pa$$word 같은 평문을 변수로 오인하지 않는다.
+    return bool(re.search(r"\$\{?\w+", value.replace("$$", "")))
 
 
 def _env_items(env: Any):
@@ -174,8 +175,18 @@ def _check_service(svc_name: str, svc: dict, file: str) -> list[dict[str, Any]]:
             continue
         if not any(w in key.lower() for w in SECRET_WORDS):
             continue
+        if not any(w in key.lower() for w in SECRET_WORDS):
+            continue
+        upper = key.upper()
+        # 아래는 '평문 비밀번호'가 아니다 → 오탐 방지
+        #   *_FILE      : 비밀값이 아니라 시크릿 파일 경로 (오히려 안전한 방식)
+        #   ALLOW_EMPTY : 빈 비밀번호 허용 여부 플래그
+        #   RANDOM      : 무작위 비밀번호 생성 여부 플래그
+        if upper.endswith("_FILE") or "ALLOW_EMPTY" in upper or "RANDOM" in upper:
+            continue
         if _is_var_ref(str(value)):
             continue                                  # ${VAR} 참조면 안전
+        
         out.append(_finding(
             "compose-plaintext-secret", "HIGH", file, f"{svc_name}:{key}",
             f"[Compose 위험] {svc_name} 서비스의 {key}가 평문으로 적혀 있음",
