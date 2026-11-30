@@ -40,7 +40,7 @@ def scan():
     repo_url = request.form.get("repo_url", "").strip()
 
     if not REPO_PATTERN.fullmatch(repo_url):
-        return "올바른 GitHub 저장소 주소를 입력해 주세요.", 400
+        return render_template("index.html", error="올바른 GitHub 저장소 주소를 입력해 주세요.", repo_url=repo_url), 400
 
     # 검사 작업 정보 생성
     job = {

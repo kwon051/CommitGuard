@@ -96,19 +96,24 @@
             GitHub 저장소의 보안 위험을 점검합니다.
         </p>
 
-        <form action="/scan" method="POST">
+        {% if error %}
+<p role="alert" style="color:#b91c1c; background:#fef2f2; padding:12px; border-radius:8px;">{{ error }}</p>
+{% endif %}
+<form action="/scan" method="POST">
             <label for="repo_url">GitHub 저장소 주소</label>
 
             <input
                 type="url"
                 id="repo_url"
                 name="repo_url"
+                value="{{ repo_url | default('') }}"
                 placeholder="https://github.com/owner/repository"
                 required
             >
 
             <button type="submit">보안 검사 시작</button>
         </form>
+<a href="{{ url_for('history') }}" style="display:block; margin-top:20px; padding:12px; border:1px solid #426752; border-radius:8px; color:#426752; text-decoration:none;">검사 이력 보기</a>
 
         <p class="notice">
             GitHub 저장소 주소를 입력하면<br>
