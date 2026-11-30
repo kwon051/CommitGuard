@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="ko">
 <head>
@@ -224,10 +223,8 @@
     </p>
 </section>
 
-
-    {% if items %}
-        {% for finding in items %}
-        <article class="finding risk-{{ finding.severity | default('unknown', true) | lower }}">
+{% macro finding_card(finding) %}
+<article class="finding risk-{{ finding.severity | default('unknown', true) | lower }}">
 
             <h2>{{ finding.title }}</h2>
 
@@ -346,7 +343,25 @@
 {% endif %}
 
 
-        </article>
+</article>
+{% endmacro %}
+
+{% set compose_findings = items | selectattr('tool', 'equalto', 'compose-check') | list %}
+    {% set display_items = items | rejectattr('tool', 'equalto', 'compose-check') | list %}
+    {% if compose_findings %}
+    <section class="summary">
+        <h2>Docker Compose 위험 설정</h2>
+        <p>docker-compose 파일에서 발견된 위험 설정을 한데 모은 결과입니다.</p>
+        {% for f in compose_findings %}
+        {{ finding_card(f) }}
+        {% endfor %}
+    </section>
+    {% endif %}
+
+
+    {% if items %}
+        {% for finding in display_items %}
+        {{ finding_card(finding) }}
         {% endfor %}
     {% else %}
         <section class="summary">

@@ -22,7 +22,7 @@ WORKDIR /app
 
 # 큐(valkey)에서 요청을 꺼내고 DB(pymysql)에 저장할 때 쓴다.
 # cryptography는 MySQL 8.4 기본 인증 방식 때문에 pymysql이 필요로 한다.
-RUN pip install --no-cache-dir valkey==6.2.0 pymysql==1.1.1 cryptography
+RUN pip install --no-cache-dir valkey==6.2.0 pymysql==1.1.1 cryptography PyYAML==6.0.2
 
 COPY scanners/ /app/scanners/
 COPY gitleaks.toml /app/gitleaks.toml

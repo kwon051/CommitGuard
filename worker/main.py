@@ -13,7 +13,7 @@ import time
 import valkey
 
 import aggregator
-from scanners import fake_package, gitleaks, similar_package, trivy
+from scanners import compose_check, fake_package, gitleaks, similar_package, trivy
 
 # web(app.py)과 같은 대기열 이름을 쓴다.
 QUEUE_NAME = "commitguard:scan:pending"
@@ -100,6 +100,8 @@ def process_job(job):
        # 유사 이름 탐지는 인터넷 조회 없이 유명 패키지 목록과 비교만 한다.
        # 목록 파일이 깨졌으면 오류를 내서 저장하지 않는다 (빈 결과로 저장하면 지난 결과가 fixed로 바뀜)
         findings += similar_package.scan(repo_path)
+        # Docker Compose 위험 설정(비번 평문, DB 포트 노출) 탐지
+        findings += compose_check.scan(repo_path)
 
     public_readiness = gitleaks.assess_public_readiness(secret_findings)
     merged = aggregator.merge(findings)
